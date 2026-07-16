@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tally Book</title>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    :root {
+      --bg: #F1EDE0;
+      --card-bg: #FFFFFF;
+      --ink: #1D3054;
+      --ink-soft: #556B8D;
+      --accent: #2A5298;
+      --paid: #2E7D32;
+      --pending: #D84315;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--ink);
+      margin: 0;
+      padding: 16px;
+    }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .btn-primary { background: var(--accent); color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+    .btn-secondary { background: #e0e0e0; color: #333; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+    .btn-danger { background: #c62828; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+    
+    #summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+    .stat { background: var(--card-bg); padding: 12px; border-radius: 8px; text-align: center; }
+    .stat .num { font-weight: bold; font-size: 1.1rem; }
+    .stat.pending .num { color: var(--pending); }
+    .stat.paid .num { color: var(--paid); }
+
+    .controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+    input[type="text"], input[type="date"], input[type="tel"], input[type="number"] {
+      width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box;
+    }
+    .presets { display: flex; gap: 6px; }
+    .preset-chip { padding: 4px 10px; background: #e2decb; border-radius: 12px; font-size: 0.85rem; cursor: pointer; }
+    .preset-chip.active { background: var(--ink); color: white; }
+
+    .card { background: var(--card-bg); padding: 16px; border-radius: 8px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; }
+    .village-name { font-weight: bold; font-size: 1.1rem; margin: 0 0 4px 0; }
+    .head-line { margin: 0; font-size: 0.9rem; color: var(--ink-soft); }
+    .edit-btn { background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline; }
+    
+    .tally { font-family: monospace; font-size: 1.2rem; margin: 12px 0; }
+    .chip-row { display: flex; gap: 8px; margin-bottom: 12px; }
+    .chip { padding: 6px 12px; border-radius: 16px; border: 1px solid #ccc; background: #f9f9f9; cursor: pointer; font-size: 0.85rem; }
+    .chip.on { background: #e8f5e9; border-color: var(--paid); color: var(--paid); }
+
+    .pay-row { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #eee; pt: 8px; margin-top: 8px; }
+    .pay-status { border: none; padding: 6px 12px; border-radius: 4px; font-weight: bold; cursor: pointer; }
+    .pay-status.paid { background: #e8f5e9; color: var(--paid); }
+    .pay-status.partial { background: #fff3e0; color: #ef6c00; }
+    .pay-status.unpaid { background: #ffebee; color: var(--pending); }
+
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; p: 16px; }
+    .modal { background: white; padding: 20px; border-radius: 12px; width: 100%; max-width: 400px; max-height: 90vh; overflow-y: auto; }
+    .modal form { display: flex; flex-direction: column; gap: 10px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    
+    .toggle-group { display: flex; gap: 8px; }
+    .toggle-opt { flex: 1; text-align: center; padding: 8px; border: 1px solid #ccc; border-radius: 6px; cursor: pointer; }
+    .toggle-opt.active { background: var(--ink); color: white; border-color: var(--ink); }
+
+    #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #323232; color: white; padding: 10px 20px; border-radius: 20px; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Tally Book</h1>
+    <div>
+      <button id="addBtn" class="btn-primary">+ New Record</button>
+      <button id="exportBtn" class="btn-secondary">Export</button>
+    </div>
+  </header>
+
+  <div id="summary"></div>
+
+  <div class="controls">
+    <input type="text" id="search" placeholder="Search village, mukhiya, or phone..." />
+    <div style="display: flex; gap: 8px;">
+      <input type="date" id="dateFrom" />
+      <input type="date" id="dateTo" />
+    </div>
+    <div class="presets">
+      <span class="preset-chip active" data-preset="all">All</span>
+      <span class="preset-chip" data-preset="today">Today</span>
+      <span class="preset-chip" data-preset="week">This Week</span>
+      <span class="preset-chip" data-preset="month">This Month</span>
+    </div>
+  </div>
+
+  <div id="main"></div>
+  <div id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = 'cattle-village-records';
+    let records = [];
+    let loaded = false;
+
+    function todayStr(){ return new Date().toISOString().slice(0,10); }
+
+    function showToast(msg){
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(()=>t.classList.remove('show'), 1800);
+    }
+
+    function loadRecords(){
+      try{
+        const res = localStorage.getItem(STORAGE_KEY);
+        records = res ? JSON.parse(res) : [];
+      }catch(e){
+        records = [];
+      }
+      loaded = true;
+      render();
+    }
+
+    function saveRecords(){
+      try{
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      }catch(e){
+        showToast('Save failed. Device storage might be full.');
+      }
+    }
+
+    function fmtRupee(n){ return '₹' + Number(n||0).toLocaleString('en-IN'); }
+
+    function formatDate(iso){
+      if(!iso) return '—';
+      const d = new Date(iso + 'T00:00:00');
+      return d.toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
+    }
+
+    function tallyMarks(n){
+      const groups = Math.floor(n/5);
+      const rem = n % 5;
+      let out = '';
+      for(let i=0;i<groups;i++) out += '||||/ ';
+      out += '|'.repeat(rem);
+      return out.trim() || '—';
+    }
+
+    function remainingFor(r){
+      if(r.paymentStatus === 'paid') return 0;
+      if(r.paymentStatus === 'partial') return Math.max(0, r.totalAmount - (r.amountPaid||0));
+      return r.totalAmount;
+    }
+    function collectedFor(r){
+      if(r.paymentStatus === 'paid') return r.totalAmount;
+      if(r.paymentStatus === 'partial') return r.amountPaid||0;
+      return 0;
+    }
+
+    function escapeHtml(s){
+      return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function escapeAttr(s){ return String(s||'').replace(/'/g,"\\'"); }
+
+    function getFilteredRecords(){
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const dateFrom = document.getElementById('dateFrom').value;
+      const dateTo = document.getElementById('dateTo').value;
+
+      let filtered = records;
+      if(q){
+        filtered = filtered.filter(r =>
+          (r.village||'').toLowerCase().includes(q) ||
+          (r.headName||'').toLowerCase().includes(q) ||
+          (r.phone||'').includes(q)
+        );
+      }
+      if(dateFrom){ filtered = filtered.filter(r => (r.date||'') >= dateFrom); }
+      if(dateTo){ filtered = filtered.filter(r => (r.date||'') <= dateTo); }
+      return filtered;
+    }
+
+    function render(){
+      const filtered = getFilteredRecords();
+      renderSummary(filtered);
+      renderList(filtered);
+    }
+
+    function renderSummary(filtered){
+      const totalCattle = filtered.reduce((s,r)=>s+Number(r.cattleCount||0),0);
+      const pending = filtered.reduce((s,r)=>s+remainingFor(r),0);
+      const collected = filtered.reduce((s,r)=>s+collectedFor(r),0);
+      document.getElementById('summary').innerHTML = `
+        <div class="stat"><div class="num mono">${totalCattle}</div><div class="lbl">Cattle Insured</div></div>
+        <div class="stat pending"><div class="num mono">${fmtRupee(pending)}</div><div class="lbl">Pending</div></div>
+        <div class="stat paid"><div class="num mono">${fmtRupee(collected)}</div><div class="lbl">Collected</div></div>
+      `;
+    }
+
+    function renderList(filtered){
+      const main = document.getElementById('main');
+
+      if(!loaded){ main.innerHTML = '<div class="loading">Loading your records…</div>'; return; }
+
+      if(filtered.length === 0){
+        main.innerHTML = `<div class="empty" style="text-align:center; padding: 32px 0;">
+          <h2>${records.length===0 ? 'No villages logged yet' : 'No matches'}</h2>
+          <p>${records.length===0 ? 'Tap "+ New Record" to add your first entry.' : 'Try adjusting search or filters.'}</p>
+        </div>`;
+        return;
+      }
+
+      const sorted = [...filtered].sort((a,b)=> (b.date||'').localeCompare(a.date||''));
+
+      main.innerHTML = sorted.map(r => {
+        const rem = remainingFor(r);
+        const statusClass = r.paymentStatus === 'paid' ? 'paid' : (r.paymentStatus === 'partial' ? 'partial' : 'unpaid');
+        const statusLabel = r.paymentStatus === 'paid' ? 'Paid ✓' : (r.paymentStatus === 'partial' ? `Partial · ${fmtRupee(r.amountPaid||0)}` : 'Unpaid');
+        return `
+        <div class="card">
+          <div class="card-top">
+            <div>
+              <p class="village-name">${escapeHtml(r.village)}</p>
+              <p class="head-line">${escapeHtml(r.headName)}${r.phone ? ' · <a href="tel:'+escapeAttr(r.phone)+'">'+escapeHtml(r.phone)+'</a>' : ''}</p>
+            </div>
+            <div style="text-align:right;">
+              <span class="date-badge">${formatDate(r.date)}</span><br/>
+              <button class="edit-btn" onclick="openModal('${r.id}')">Edit</button>
+            </div>
+          </div>
+
+          <div class="tally">${tallyMarks(r.cattleCount)} <span class="n">(${r.cattleCount} cattle)</span></div>
+
+          <div class="chip-row">
+            <button class="chip ${r.photosPrinted ? 'on':''}" onclick="toggleField('${r.id}','photosPrinted')">
+              ${r.photosPrinted ? '✓' : '✕'} Photos printed
+            </button>
+            <button class="chip ${r.photosReceived ? 'on':''}" onclick="toggleField('${r.id}','photosReceived')">
+              ${r.photosReceived ? '✓' : '✕'} Photos received
+            </button>
+          </div>
+
+          <div class="pay-row">
+            <button class="pay-status ${statusClass}" onclick="openPayModal('${r.id}')">${statusLabel}</button>
+            <div class="pay-amt" style="text-align:right;">
+              <div class="total mono" style="font-weight:bold;">${fmtRupee(r.totalAmount)}</div>
+              ${rem>0 ? `<div style="font-size:0.8rem; color:var(--pending);">${fmtRupee(rem)} remaining</div>` : ''}
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function toggleField(id, field){
+      const r = records.find(x=>x.id===id);
+      if(!r) return;
+      r[field] = !r[field];
+      render();
+      saveRecords();
+    }
+
+    function setActivePreset(name){
+      document.querySelectorAll('.preset-chip').forEach(c=>c.classList.toggle('active', c.dataset.preset===name));
+    }
+
+    function pad(n){ return String(n).padStart(2,'0'); }
+    function toISO(d){ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+
+    function openModal(id){
+      const editing = id ? records.find(r=>r.id===id) : null;
+      const r = editing || {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2,7),
+        village:'', headName:'', phone:'', cattleCount:1, rate:100,
+        totalAmount:100, photosPrinted:false, photosReceived:false,
+        paymentStatus:'unpaid', amountPaid:0, date: todayStr()
+      };
+
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.innerHTML = `
+        <div class="modal">
+          <h2>${editing ? 'Edit Record' : 'New Record'}</h2>
+          <form id="recForm">
+            <label>Village name</label>
+            <input id="village" required value="${escapeAttr(r.village)}" placeholder="Village name" />
+
+            <label>Village head name</label>
+            <input id="headName" required value="${escapeAttr(r.headName)}" placeholder="Mukhiya name" />
+
+            <label>Phone number</label>
+            <input id="phone" type="tel" value="${escapeAttr(r.phone)}" placeholder="10-digit mobile number" />
+
+            <label>Date</label>
+            <input id="visitDate" type="date" value="${r.date || todayStr()}" />
+
+            <div style="display:flex; gap:8px;">
+              <div style="flex:1;">
+                <label>No. of cattle</label>
+                <input id="cattleCount" type="number" min="0" value="${r.cattleCount}" />
+              </div>
+              <div style="flex:1;">
+                <label>Rate per animal (₹)</label>
+                <input id="rate" type="number" min="0" value="${r.rate || 100}" />
+              </div>
+            </div>
+
+            <label>Photos printed?</label>
+            <div class="toggle-group">
+              <div class="toggle-opt ${r.photosPrinted ? 'active':''}" data-field="photosPrinted" data-val="true">Yes</div>
+              <div class="toggle-opt ${!r.photosPrinted ? 'active':''}" data-field="photosPrinted" data-val="false">No</div>
+            </div>
+
+            <label>Photos received by head?</label>
+            <div class="toggle-group">
+              <div class="toggle-opt ${r.photosReceived ? 'active':''}" data-field="photosReceived" data-val="true">Yes</div>
+              <div class="toggle-opt ${!r.photosReceived ? 'active':''}" data-field="photosReceived" data-val="false">No</div>
+            </div>
+
+            <div class="modal-actions">
+              ${editing ? '<button type="button" class="btn-danger" id="delBtn">Delete</button>' : '<button type="button" class="btn-secondary" id="cancelBtn">Cancel</button>'}
+              <button type="submit" class="btn-primary">Save</button>
+            </div>
+          </form>
+        </div>
+      `;
+      document.body.appendChild(backdrop);
+      backdrop.addEventListener('click', (e)=>{ if(e.target === backdrop) backdrop.remove(); });
+
+      let state = { photosPrinted: r.photosPrinted, photosReceived: r.photosReceived };
+      backdrop.querySelectorAll('.toggle-opt').forEach(opt=>{
+        opt.addEventListener('click', ()=>{
+          const field = opt.dataset.field;
+          const val = opt.dataset.val === 'true';
+          state[field] = val;
+          backdrop.querySelectorAll(`.toggle-opt[data-field="${field}"]`).forEach(o=>o.classList.remove('active'));
+          opt.classList.add('active');
+        });
+      });
+
+      const cancelBtn = document.getElementById('cancelBtn');
+      if(cancelBtn) cancelBtn.onclick = () => backdrop.remove();
+
+      const delBtn = document.getElementById('delBtn');
+      if(delBtn) delBtn.onclick = () => {
+        records = records.filter(x=>x.id !== r.id);
+        backdrop.remove();
+        render();
+        showToast('Record deleted');
+        saveRecords();
+      };
+
+      document.getElementById('recForm').addEventListener('submit', (e)=>{
+        e.preventDefault();
+        const cattleCount = Number(document.getElementById('cattleCount').value)||0;
+        const rate = Number(document.getElementById('rate').value)||100;
+        const newRec = {
+          id: r.id,
+          village: document.getElementById('village').value.trim(),
+          headName: document.getElementById('headName').value.trim(),
+          phone: document.getElementById('phone').value.trim(),
+          cattleCount, rate,
+          totalAmount: cattleCount * rate,
+          photosPrinted: state.photosPrinted,
+          photosReceived: state.photosReceived,
+          paymentStatus: r.paymentStatus || 'unpaid',
+          amountPaid: r.amountPaid || 0,
+          date: document.getElementById('visitDate').value || r.date || todayStr()
+        };
+        if(!newRec.village || !newRec.headName){ return; }
+        
+        const idx = records.findIndex(x=>x.id===r.id);
+        if(idx >= 0) records[idx] = newRec; else records.push(newRec);
+        backdrop.remove();
+        render();
+        showToast(editing ? 'Record updated' : 'Record saved');
+        saveRecords();
+      });
+    }
+
+    function openPayModal(id){
+      const r = records.find(x=>x.id===id);
+      if(!r) return;
+
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.innerHTML = `
+        <div class="modal">
+          <h2>Payment — ${escapeHtml(r.village)}</h2>
+          <p style="font-size:.85rem;color:var(--ink-soft);margin-top:-8px;">Total due: <strong>${fmtRupee(r.totalAmount)}</strong></p>
+          <label>Status</label>
+          <div class="toggle-group" id="statusGroup" style="margin-bottom: 12px;">
+            <div class="toggle-opt ${r.paymentStatus==='unpaid'?'active':''}" data-val="unpaid">Unpaid</div>
+            <div class="toggle-opt ${r.paymentStatus==='partial'?'active':''}" data-val="partial">Partial</div>
+            <div class="toggle-opt ${r.paymentStatus==='paid'?'active':''}" data-val="paid">Paid</div>
+          </div>
+          <div id="partialWrap" style="display:${r.paymentStatus==='partial'?'block':'none'}">
+            <label for="amountPaid">Amount paid so far (₹)</label>
+            <input id="amountPaid" type="number" min="0" max="${r.totalAmount}" value="${r.amountPaid||0}" />
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn-secondary" id="payCancel">Cancel</button>
+            <button type="button" class="btn-primary" id="paySave">Save</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(backdrop);
+      backdrop.addEventListener('click', (e)=>{ if(e.target === backdrop) backdrop.remove(); });
+
+      let status = r.paymentStatus;
+      backdrop.querySelectorAll('#statusGroup .toggle-opt').forEach(opt=>{
+        opt.addEventListener('click', ()=>{
+          status = opt.dataset.val;
+          backdrop.querySelectorAll('#statusGroup .toggle-opt').forEach(o=>o.classList.remove('active'));
+          opt.classList.add('active');
+          document.getElementById('partialWrap').style.display = status==='partial' ? 'block' : 'none';
+        });
+      });
+
+      document.getElementById('payCancel').onclick = () => backdrop.remove();
+      document.getElementById('paySave').onclick = () => {
+        r.paymentStatus = status;
+        if(status === 'paid'){ r.amountPaid = r.totalAmount; }
+        else if(status === 'unpaid'){ r.amountPaid = 0; }
+        else{
+          let amt = Number(document.getElementById('amountPaid').value)||0;
+          if(amt > r.totalAmount) amt = r.totalAmount;
+          if(amt < 0) amt = 0;
+          r.amountPaid = amt;
+          if(amt >= r.totalAmount) r.paymentStatus = 'paid';
+          if(amt === 0) r.paymentStatus = 'unpaid';
+        }
+        backdrop.remove();
+        render();
+        showToast('Payment updated');
+        saveRecords();
+      };
+    }
+
+    // Safely attach event listeners once DOM is ready
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('search').addEventListener('input', render);
+      document.getElementById('dateFrom').addEventListener('change', ()=>{ setActivePreset('all'); render(); });
+      document.getElementById('dateTo').addEventListener('change', ()=>{ setActivePreset('all'); render(); });
+
+      document.querySelectorAll('.preset-chip').forEach(chip=>{
+        chip.addEventListener('click', ()=>{
+          const preset = chip.dataset.preset;
+          const today = new Date();
+          const dateFrom = document.getElementById('dateFrom');
+          const dateTo = document.getElementById('dateTo');
+          if(preset === 'today'){
+            dateFrom.value = toISO(today);
+            dateTo.value = toISO(today);
+          }else if(preset === 'week'){
+            const day = today.getDay();
+            const monday = new Date(today);
+            monday.setDate(today.getDate() - ((day + 6) % 7));
+            dateFrom.value = toISO(monday);
+            dateTo.value = toISO(today);
+          }else if(preset === 'month'){
+            const first = new Date(today.getFullYear(), today.getMonth(), 1);
+            dateFrom.value = toISO(first);
+            dateTo.value = toISO(today);
+          }else{
+            dateFrom.value = '';
+            dateTo.value = '';
+          }
+          setActivePreset(preset);
+          render();
+        });
+      });
+
+      document.getElementById('addBtn').addEventListener('click', ()=>openModal(null));
+
+      document.getElementById('exportBtn').addEventListener('click', ()=>{
+        if(records.length === 0){ showToast('No records to export'); return; }
+        const header = ['Date','Village','Village Head','Phone','No. of Cattle Insured','Rate','Total Amount','Photos Printed','Photos Received','Payment Status','Amount Paid','Remaining'];
+        const rows = records.map(r => [
+          r.date, r.village, r.headName, r.phone, r.cattleCount, r.rate, r.totalAmount,
+          r.photosPrinted ? 'Yes':'No', r.photosReceived ? 'Yes':'No',
+          r.paymentStatus, collectedFor(r), remainingFor(r)
+        ]);
+        const csv = [header, ...rows].map(row =>
+          row.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')
+        ).join('\n');
+        const blob = new Blob([csv], {type:'text/csv'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `cattle-tally-${todayStr()}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js')
+          .then(() => console.log('Service Worker registered'))
+          .catch(err => console.error('Service Worker failed', err));
+      }
+
+      loadRecords();
+    });
+  </script>
+</body>
+</html>
